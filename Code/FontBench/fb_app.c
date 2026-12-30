@@ -30,7 +30,12 @@ static uint32_t epoch, mark, last, draw_mark, dma_mark, frame_mark;
 static unsigned page, pending, scene;
 static int invalidate;
 enum { INTERVALS = 2048 };
+#ifdef SHOW_APP
+#define intervals fb_mem.intervals
+_Static_assert(sizeof intervals == INTERVALS*sizeof(uint16_t), "interval window");
+#else
 static uint16_t intervals[INTERVALS];   /* in 10 us units */
+#endif
 
 static void done(void) { irq_end=fb_now(); }
 
@@ -119,6 +124,7 @@ static void dashboard(int full)
     total.hud_cycles+=fb_now()-t;
 }
 
+#ifndef SHOW_APP
 static uint32_t wire_test(unsigned div)
 {
     if (LCD_HW_SetLandscapeDiv(div)) fail(-25);
@@ -134,6 +140,8 @@ static uint32_t wire_test(unsigned div)
     }
     return tx.end-t;
 }
+
+#endif
 
 /* Exact nearest rank on the recorded intervals, quantized to 10 us. */
 static uint32_t quantile(unsigned first, unsigned count, unsigned pct)
@@ -246,8 +254,32 @@ static void retire(void)
     pending=0;
 }
 
+#ifdef SHOW_APP
+void FontBench_Exit(void)
+{
+    if (pending) retire();
+    LCD_HW_SetTxCompleteCallback(NULL);
+    fb_renderer.service=NULL;
+}
+
+void FontBench_Skip(unsigned step)
+{
+    if (pending) retire();
+    scene=(scene+step)%FB_SCENES;
+    begin_scene();
+}
+#endif
+
 void FontBench_Init(void)
 {
+#ifdef SHOW_APP
+    page=pending=scene=0;
+    memset(&tx,0,sizeof tx);
+    memset(&history,0,sizeof history);
+    memset(fb_renderer.cache,0,sizeof *fb_renderer.cache);
+    LCD_HW_SetTxCompleteCallback(done);
+    g_fontbench.spi_hz=HAL_RCC_GetPCLK2Freq()/4u;
+#else
     int rc=fb_baseline();
     if (rc) fail(rc);
     if (LCD_HW_Init()) fail(-20);
@@ -260,6 +292,7 @@ void FontBench_Init(void)
     g_fontbench.spi_hz=HAL_RCC_GetPCLK2Freq()/4u;
 #else
     g_fontbench.spi_hz=HAL_RCC_GetPCLK2Freq()/8u;
+#endif
 #endif
     fb_renderer.service=service;
     begin_scene();

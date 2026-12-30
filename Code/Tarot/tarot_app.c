@@ -14,7 +14,13 @@ volatile struct {
     uint32_t card, flicks, deals, centres, busy, max_gap_ms, sensor_hz, buttons;
 } g_tarot_diag;
 
+#ifdef SHOW_APP
+#include "show_mem.h"
+#include "show.h"
+#define strips show_mem.tarot.strips
+#else
 static uint16_t strips[2][TAROT_W*TAROT_STRIP];
+#endif
 static TarotPose pose;
 static uint32_t last_poll, poll_delay, last_sample, last_attempt, last_tick;
 static uint32_t frames, samples, seed, mark;
@@ -32,6 +38,21 @@ static void reconnect(void)
     if(!online) ++g_tarot_diag.errors;
 }
 
+#ifdef SHOW_APP
+void Tarot_Tap(void)
+{
+    pending=1;
+    ++g_tarot_diag.buttons;
+}
+
+void Tarot_Center(void)
+{
+    if(pose.ready) {
+        TarotMotion_Center();
+        ++g_tarot_diag.centres;
+    }
+}
+#else
 static void button(uint32_t now)
 {
     static uint32_t changed, pressed;
@@ -56,11 +77,16 @@ static void button(uint32_t now)
         }
     }
 }
+#endif
 
 static void service(void)
 {
     uint32_t now=HAL_GetTick();
+#ifdef SHOW_APP
+    Show_Poll();
+#else
     button(now);
+#endif
     if(!online || now-last_poll<poll_delay) return;
     last_poll=now;
     ImuSample s;
@@ -106,12 +132,21 @@ static unsigned draw_card(void)
 
 void Tarot_Init(void)
 {
+#ifdef SHOW_APP
+    frames=g_tarot_diag.frames;
+    samples=g_tarot_diag.samples;
+    pending=0;
+    page=0;
+#else
     __HAL_RCC_GPIOD_CLK_ENABLE();
     GPIO_InitTypeDef key={.Pin=GPIO_PIN_15,.Mode=GPIO_MODE_INPUT,.Pull=GPIO_PULLUP};
     HAL_GPIO_Init(GPIOD,&key);
+#endif
     if(TarotScene_Init()) Error_Handler();
     reconnect();
+#ifndef SHOW_APP
     if(LCD_HW_Init()) Error_Handler();
+#endif
     mark=HAL_GetTick();
     TarotScene_Reveal(mark);
 }

@@ -37,7 +37,7 @@ LVGL_C_INCLUDES := \
 LVGL_C_DEFS := \
 -DLV_CONF_INCLUDE_SIMPLE \
 -DLV_LVGL_H_INCLUDE_SIMPLE
-else ifeq ($(APP),tarot)
+else ifneq ($(filter show tarot,$(APP)),)
 TAROT_DIR := Code/Tarot
 FL_DIR := Middlewares/FontLab
 PROJECT_C_SOURCES := Code/Hardwares/lcd_hw.c Code/System/interrupt_callback.c \
@@ -45,7 +45,19 @@ PROJECT_C_SOURCES := Code/Hardwares/lcd_hw.c Code/System/interrupt_callback.c \
   Middlewares/Fusion/FusionAhrs.c Middlewares/Fusion/FusionBias.c \
   $(addprefix $(FL_DIR)/,fontlab_mcu.c outline.c raster.c flc4.c serial_draw.c)
 PROJECT_C_INCLUDES := -ICode/Hardwares -I$(TAROT_DIR) -IMiddlewares/Fusion -I$(FL_DIR)
-C_DEFS += -DTAROT_APP -DFL_SIDE=96 -DFL_CARRY=16 -DLCD_HW_SPI_DIV4=1
+C_DEFS += -DFL_CARRY=16 -DLCD_HW_SPI_DIV4=1
+ifeq ($(APP),show)
+# The subset and standalone benchmark use the encoder's same two filenames.
+vpath font_data.c Code/Show
+PROJECT_C_SOURCES += $(addprefix Code/Show/,show.c show_ui.c show_keys.c font_data.c \
+  mv_field.c mv_flux.c mv_mesh.c) \
+  $(addprefix Code/FontBench/,fb_scene.c fb_bench.c fb_app.c fb_trace.c)
+PROJECT_C_INCLUDES += -ICode/Show -ICode/FontBench -I$(FL_DIR)/embedded
+C_DEFS += -DSHOW_APP -DMV_LCD -DFL_SIDE=128
+LDFLAGS += -Wl,--wrap=fl4_extract,--wrap=fl_prepare_window,--wrap=fl_raster_rgb565
+else
+C_DEFS += -DTAROT_APP -DFL_SIDE=96
+endif
 OPT = -O3
 CFLAGS += -fstack-usage
 ASM_SOURCES += $(TAROT_DIR)/tarot_assets.s
@@ -98,7 +110,7 @@ flash: $(BUILD_DIR)/$(TARGET).elf
 
 .PHONY: bench-report bench-test
 bench-report:
-	python Tests/FontBench/report.py --elf "$(BUILD_DIR)/$(TARGET).elf"
+	python Tests/FontBench/report.py --elf "$(if $(filter show,$(APP)),build,$(BUILD_DIR))/$(TARGET).elf"
 
 bench-test:
 	python Tests/FontBench/check.py $(if $(filter compact,$(EDGE)),--compact)

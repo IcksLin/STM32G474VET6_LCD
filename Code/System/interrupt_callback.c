@@ -7,7 +7,7 @@
 #include "lcd_hw.h"
 #include "stm32g4xx_hal.h"
 
-#if !defined(FONTBENCH) && !defined(TAROT_APP)
+#if !defined(FONTBENCH) && !defined(TAROT_APP) && !defined(SHOW_APP)
 #include "menu_key.h"
 /**
  * @brief 处理 HAL 定时器周期完成回调。

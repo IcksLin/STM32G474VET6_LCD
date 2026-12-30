@@ -26,7 +26,9 @@
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
-#ifdef TAROT_APP
+#ifdef SHOW_APP
+#include "show.h"
+#elif defined(TAROT_APP)
 #include "tarot_app.h"
 #elif defined(FONTBENCH)
 #include "fb_app.h"
@@ -104,7 +106,10 @@ int main(void)
   MX_TIM17_Init();
   MX_FDCAN2_Init();
   /* USER CODE BEGIN 2 */
-#ifdef TAROT_APP
+#ifdef SHOW_APP
+  HAL_FDCAN_DeInit(&hfdcan2);
+  Show_Init();
+#elif defined(TAROT_APP)
   HAL_FDCAN_DeInit(&hfdcan2);
   Tarot_Init();
 #elif defined(FONTBENCH)
@@ -127,7 +132,9 @@ int main(void)
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */
-#ifdef TAROT_APP
+#ifdef SHOW_APP
+    Show_Frame();
+#elif defined(TAROT_APP)
     Tarot_Frame();
 #elif defined(FONTBENCH)
     FontBench_Frame();

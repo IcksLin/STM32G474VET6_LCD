@@ -11,7 +11,11 @@ enum {
 };
 
 static const uint16_t tint[] = {MINT, GOLD, CORAL, SKY, LILAC};
+#ifdef SHOW_APP
+static const uint16_t titles[][3] = {u"01",u"02",u"03",u"04",u"05"};
+#else
 static const uint16_t titles[][3] = {u"平移",u"旋转",u"缩放",u"流动",u"密集"};
+#endif
 static const char *const modes[] = {"SLIDE", "ROTATE", "SCALE", "FLOW", "DENSE"};
 static const uint16_t sine[] = {
     0, 804, 1608, 2410, 3212, 4011, 4808, 5602, 6393, 7179,
@@ -212,8 +216,13 @@ int fb_render(FbRenderer *r, uint16_t *dst, unsigned scene, uint32_t ms, FbFrame
     const int mid = 40*FL_ONE;
     int t = (int)(ms % FB_DURATION_MS);
     if (scene == 0 || scene == 3) {
+#ifdef SHOW_APP
+        static const uint16_t scroll[] = u"VECTOR/MOTION/";
+        static const uint16_t wave[] = u"WAVEFORM/";
+#else
         static const uint16_t scroll[] = u"春江花月夜山水风云星河流光";
         static const uint16_t wave[] = u"明月松间照清泉石上流";
+#endif
         int flow = scene == 3;
         const uint16_t *s = flow ? wave : scroll;
         int n = flow ? sizeof(wave)/2-1 : sizeof(scroll)/2-1;
@@ -230,7 +239,11 @@ int fb_render(FbRenderer *r, uint16_t *dst, unsigned scene, uint32_t ms, FbFrame
             glyph(&c,s[i%n],px,x,mid+offset,angle,color);
         }
     } else if (scene == 1) {
+#ifdef SHOW_APP
+        static const uint16_t letters[] = u"SPIN";
+#else
         static const uint16_t letters[] = u"风云飞舞";
+#endif
         for (int i=0;i<4;i++) {
             int phase = (t*4096)/2500 + i*380;
             int turn = (i&1) ? -phase : phase;
@@ -238,7 +251,11 @@ int fb_render(FbRenderer *r, uint16_t *dst, unsigned scene, uint32_t ms, FbFrame
                   turn,(i==1 || i==2) ? GOLD : WHITE);
         }
     } else if (scene == 2) {
+#ifdef SHOW_APP
+        static const uint16_t letters[] = u"RGB";
+#else
         static const uint16_t letters[] = u"日月星";
+#endif
         for (int i=0;i<3;i++) {
             int phase = t*4096/2500 - 1365*i;
             int scale = 48 + 24*sn(phase)/32768;
@@ -246,9 +263,14 @@ int fb_render(FbRenderer *r, uint16_t *dst, unsigned scene, uint32_t ms, FbFrame
                   scale>=54 ? CORAL : WHITE);
         }
     } else {
+#ifdef SHOW_APP
+        static const uint16_t lines[][15] = {u"ABCDEFGHIJKLMN",
+                                              u"OPQRSTUVWXYZ01",u"23456789+#@%&?"};
+#else
         static const uint16_t lines[][15] = {u"千里江陵一日还两岸猿声啼不住",
                                                u"轻舟已过万重山大漠孤烟直长河",
                                                u"天地玄黄宇宙洪荒日月盈昃辰宿"};
+#endif
         for (int row=0;row<3;row++) {
             int move = (int)((int64_t)t*(row==1 ? 240 : 168)*FL_ONE/1000);
             if (row==1) move = -move;

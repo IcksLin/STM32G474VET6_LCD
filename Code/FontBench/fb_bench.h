@@ -73,7 +73,12 @@ typedef union {
         FbMicro results[FB_STAGES]; /* spare space in the DMA page overlay */
     } test;
 } FbMemory;
+#ifdef SHOW_APP
+#include "show_mem.h"
+#define fb_mem show_mem.bench
+#else
 extern FbMemory fb_mem;
+#endif
 static inline uint32_t fb_now(void) { return DWT->CYCCNT; }
 int fb_baseline(void);
 uint32_t fb_ram_permille(void);

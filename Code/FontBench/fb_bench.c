@@ -1,17 +1,25 @@
 #include "fb_bench.h"
 #include "flc4.h"
-#include "font_data.h"
+#include <font_data.h>
 #include <string.h>
 
+#ifdef SHOW_APP
+#define CACHE show_mem.bench.store
+#define pool show_mem.bench.edges
+#define unpack show_mem.bench.unpack
+#define workspace show_mem.bench.ws
+#else
 FbMemory fb_mem __attribute__((aligned(8)));
-volatile FbReport g_fontbench;
-static fl_edge pool[FB_POOL];
 static FbGlyphCache cache;
+#define CACHE cache
+static fl_edge pool[FB_POOL];
 static uint8_t unpack[FB_FONT_SCRATCH_BYTES];
 static fl_workspace workspace;
+#endif
+volatile FbReport g_fontbench;
 FbRenderer fb_renderer = {
     .buffers = {&workspace,pool,FB_POOL,unpack,sizeof unpack},
-    .cache = &cache
+    .cache = &CACHE
 };
 
 _Static_assert(sizeof(FbMemory) == 2*FB_PIXELS*sizeof(uint16_t), "benchmark overlay too large");
@@ -53,6 +61,7 @@ uint32_t fb_ram_permille(void)
     return used>=size ? 1000u : (used*1000u+size/2u)/size;
 }
 
+#ifndef SHOW_APP
 static uint32_t sample(unsigned i)
 {
     static const uint16_t fixed[] = u"永一智风舞春江花月夜龙星清泉石上流A8\ufdfd";
@@ -141,6 +150,8 @@ static __attribute__((noinline)) int measure(unsigned row, unsigned px)
     return 0;
 }
 
+#endif
+
 int fb_baseline(void)
 {
     __HAL_FLASH_PREFETCH_BUFFER_ENABLE();
@@ -153,7 +164,7 @@ int fb_baseline(void)
      * makes GCC keep a full temporary report on the stack during self-test. */
     g_fontbench.version=4;
     g_fontbench.size=sizeof(FbReport);
-    g_fontbench.cache_capacity_bytes=sizeof cache.data;
+    g_fontbench.cache_capacity_bytes=sizeof CACHE.data;
     g_fontbench.pool_capacity=FB_POOL;
     g_fontbench.hz=SystemCoreClock;
     g_fontbench.status=1;
@@ -167,19 +178,23 @@ int fb_baseline(void)
     watermark();
     g_fontbench.magic=0x46424e31;
     if (!fb_now()) return -10;
+    int rc;
+#ifndef SHOW_APP
     fl_probe_report probe;
-    int rc=fl_probe_run_with_workspace(&probe,&fb_mem.probe);
+    rc=fl_probe_run_with_workspace(&probe,&fb_mem.probe);
     g_fontbench.self_pass=probe.passed;
     g_fontbench.self_split=probe.split;
     g_fontbench.self_crc=probe.actual;
     g_fontbench.error_cp=probe.codepoint;
     if (rc || probe.passed!=8) return rc ? rc : -11;
+#endif
     uint32_t start=fb_now();
     rc=fl4_open(&fb_renderer.font,fb_font_data,fb_font_size);
     g_fontbench.open_cycles=fb_now()-start;
     if (rc) return rc;
     g_fontbench.glyphs=fb_renderer.font.count;
     if (fb_renderer.font.count!=FB_FONT_GLYPHS) return -12;
+#ifndef SHOW_APP
     for (unsigned i=0;i<FB_RUNS;i++) {
         rc=measure(i,16u<<i);
         if (rc) return rc;
@@ -187,6 +202,7 @@ int fb_baseline(void)
     g_fontbench.error_cp=0;
     rc=fb_replay();
     if (rc) return rc;
+#endif
     fb_ram_permille();
     g_fontbench.boot_stack_bytes=g_fontbench.stack_high_bytes;
     return 0;

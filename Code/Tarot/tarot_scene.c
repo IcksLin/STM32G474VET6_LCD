@@ -18,11 +18,25 @@ typedef struct { Vertex p[4]; int side, shine, light; } Plane;
 typedef struct { int16_t x,y; uint16_t col; int size; } Spark;
 static Plane planes[3];
 static Spark sky[STARS];
-static uint16_t face[W*H], back[256], aura[256], status[CAPTION_W*CAPTION_H];
-static fl_mcu font;
+#ifdef SHOW_APP
+#include "show_mem.h"
+#define face show_mem.tarot.face
+#define status show_mem.tarot.status
+#define back show_mem.tarot.back
+#define aura show_mem.tarot.aura
+#define ws show_mem.tarot.ws
+#define edges show_mem.tarot.edges
+#define scratch show_mem.tarot.unpack
+_Static_assert(sizeof face == W*H*2, "card storage");
+_Static_assert(sizeof status == CAPTION_W*CAPTION_H*2, "caption storage");
+#else
+static uint16_t face[W*H];
+static uint16_t back[256], aura[256], status[CAPTION_W*CAPTION_H];
 static fl_workspace ws;
 static fl_edge edges[80];
 static uint8_t scratch[160];
+#endif
+static fl_mcu font;
 static struct {
     uint32_t start;
     unsigned current, next;

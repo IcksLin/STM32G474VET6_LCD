@@ -1,6 +1,13 @@
 # STM32G474VET6 LCD
 
-[Motion tarot demo](Tests/Tarot/README.md) · `make APP=tarot -j8` · `make APP=tarot flash`
+**Photon** boots into an English menu on the 280 × 240 LCD. Tap **SW2** to
+move, hold for **600 ms** to open or return. Choose **Graphics MV** for the
+48-second real-time graphics loop, **IMU Tarot** for motion-controlled cards,
+or **FontLab Test** for the vector text benchmark.
+
+`make -j8` builds Photon. `make flash` verifies the target, programs it via
+DAPLink and resets it. See the [controls, PC preview and measurements](Tests/Show/README.md)
+or the [standalone tarot target](Tests/Tarot/README.md).
 
 ## 复用矢量文字库
 
@@ -12,7 +19,8 @@
 
 ## 板卡演示
 
-默认应用为 **FontBench**。上电先执行字形自检、CPU 回放和整屏传输测试，
+The full **FontBench** baseline is available with `make APP=bench -j8 flash`.
+上电先执行字形自检、CPU 回放和整屏传输测试，
 几秒后开始循环播放平移、旋转、缩放、流动和密集排字，每项约 5 秒。
 顶部显示当前场景和动画区域传完的 FPS。底部显示三项内存指标，以及绘制耗时、
 SPI 传输耗时和帧间隔 P95，耗时单位均为毫秒。进入新场景约 1 秒后显示首组数据。
@@ -40,10 +48,10 @@ GNU Make 会通过 `GNUmakefile` 加载 CubeMX 的 `Makefile` 和工程的 `proj
 | --- | --- |
 | `make probe` | 通过 SWD 读取设备 ID 和 Flash 容量 |
 | `make -j8` | 生成 ELF、HEX 和 BIN，仅编译 |
-| `make EDGE=compact -j8` | 编译 12 B 边记录版本，可加 `flash` 烧录，采集时也需使用相同的 EDGE 参数 |
+| `make APP=bench EDGE=compact -j8` | 编译 12 B 边记录版本，可加 `flash` 烧录，采集时也需使用相同的 EDGE 参数 |
 | `make -j8 flash` | 构建 ELF，检查芯片，写入内部 Flash，校验并复位运行 |
 | `make bench-test` | 用主机 GCC 回归测试字形、旋转、缓存、RAM 进度条及局部刷新，安装 Pillow 后另生成预览 |
-| `make bench-report` | 用 DAPLink 只读抓取已完成的测试，不复位 |
+| `make APP=bench bench-report` | 用 DAPLink 只读抓取已完成的测试，不复位 |
 | `python Tests/FontBench/report.py --wait 60` | 等待五个场景数据齐全，导出 JSON、CSV 和内存快照 |
 | `python Tests/FontBench/compare.py` | 将最近实测与保存的参考值对比 |
 | `python Tests/FontBench/compare.py --no-memory-growth` | 对照参考检查工作区、池容量折算的字节、栈峰值、RAM 和 Flash 是否增长 |

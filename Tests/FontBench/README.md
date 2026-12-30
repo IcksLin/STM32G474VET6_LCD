@@ -198,7 +198,7 @@ make bench-test
 make EDGE=compact bench-test
 python Tests/FontBench/outline_diff.py
 python Tests/FontBench/band_diff.py
-make -j8 flash
+make APP=bench -j8 flash
 python Tests/FontBench/report.py --wait 75
 python Tests/FontBench/compare.py --same-replay --no-memory-growth
 python Tests/FontBench/compare.py --base Tests/FontBench/baseline/before_bands.json --same-replay --check-worst-draw --no-memory-growth --max-regression 2

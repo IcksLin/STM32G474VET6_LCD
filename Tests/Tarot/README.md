@@ -2,7 +2,8 @@
 
 The optional `tarot` target uses the existing landscape ST7789 driver at 280 × 240
 and a separate IMU660RA on PA9/PA8. The build does not start the menu, CAN motion
-control or bench profiling. The default application remains FontBench.
+control or bench profiling. The default [Photon menu](../Show/README.md) also
+includes this scene. In Photon, holding SW2 returns to the menu.
 
 ```sh
 make APP=tarot -j8
