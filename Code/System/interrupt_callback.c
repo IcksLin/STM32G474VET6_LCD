@@ -5,10 +5,10 @@
  */
 
 #include "lcd_hw.h"
-#include "menu_key.h"
-
 #include "stm32g4xx_hal.h"
 
+#ifndef FONTBENCH
+#include "menu_key.h"
 /**
  * @brief 处理 HAL 定时器周期完成回调。
  * @param htim 触发周期完成事件的定时器句柄。
@@ -21,6 +21,7 @@ void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
     MenuKey_Scan();
   }
 }
+#endif
 
 /**
  * @brief 处理 SPI 发送完成回调。

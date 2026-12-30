@@ -26,9 +26,13 @@
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
+#ifdef FONTBENCH
+#include "fb_app.h"
+#else
 #include "app_lvgl.h"
 #include "lcd_hw.h"
 #include "zdt_x57.h"
+#endif
 
 /* USER CODE END Includes */
 
@@ -98,10 +102,16 @@ int main(void)
   MX_TIM17_Init();
   MX_FDCAN2_Init();
   /* USER CODE BEGIN 2 */
+#ifdef FONTBENCH
+  /* No CAN traffic or key scan in the benchmark. Release the shared SPI2 pins. */
+  HAL_FDCAN_DeInit(&hfdcan2);
+  FontBench_Init();
+#else
   (void)ZDT_X57_BindFdcan(&hfdcan2);
   (void)LCD_HW_Init();
   App_Lvgl_Init();
   HAL_TIM_Base_Start_IT(&htim17);
+#endif
 
   /* USER CODE END 2 */
 
@@ -112,7 +122,11 @@ int main(void)
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */
+#ifdef FONTBENCH
+    FontBench_Frame();
+#else
     App_Lvgl_Process();
+#endif
   }
   /* USER CODE END 3 */
 }

@@ -41,6 +41,25 @@ int LCD_HW_WriteAreaRGB565(uint16_t x, uint16_t y, uint16_t width,
                            uint16_t height, const uint16_t *pixels);
 
 /**
+ * @brief 横屏 280×240，直接传输主机字节序的 RGB565 半字数组。
+ * @note 按行紧密排列，首地址须 2 字节对齐，每次最多 65535 像素。
+ *       主循环调用，传输完成前不得改写源缓冲。方向切换后需重绘整个画面。
+ *       定义 LCD_HW_SPI_DIV4=1 可在横屏时使用 PCLK2/4，默认沿用 CubeMX 分频。
+ * @return 0 表示 DMA 已启动，-1 表示区域无效、总线忙或启动失败。
+ */
+int LCD_HW_WriteLandscapeRGB565(uint16_t x, uint16_t y, uint16_t width,
+                                uint16_t height, const uint16_t *pixels);
+
+/** @brief 空闲时设置下一次横屏写入分频，允许 4、8。成功返回 0。 */
+int LCD_HW_SetLandscapeDiv(unsigned div);
+/** @brief DMA 正在发送时返回非零，清零后可复用像素缓冲。 */
+uint8_t LCD_HW_IsBusy(void);
+/** @brief 累计窗口命令、DMA 启动、异步传输错误或主动中止次数。 */
+uint32_t LCD_HW_ErrorCount(void);
+/** @brief 主循环超时恢复。停止 DMA、复位 SPI1、丢弃地址缓存，不触发回调。成功返回 0。 */
+int LCD_HW_Abort(void);
+
+/**
  * @brief 注册一次 DMA 传输完成后的回调
  * @param callback 完成回调，可为 NULL 以取消
  */

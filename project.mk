@@ -1,6 +1,7 @@
 # Project-owned build extensions.  Do not add these entries to the CubeMX
 # generated Makefile; keep all custom source/include changes in this file.
 
+ifeq ($(APP),menu)
 PROJECT_C_SOURCES := \
 Code/Hardwares/lcd_hw.c \
 Code/Hardwares/menu_key.c \
@@ -36,6 +37,22 @@ LVGL_C_INCLUDES := \
 LVGL_C_DEFS := \
 -DLV_CONF_INCLUDE_SIMPLE \
 -DLV_LVGL_H_INCLUDE_SIMPLE
+else
+FL_DIR := Middlewares/FontLab
+FB_DIR := Code/FontBench
+PROJECT_C_SOURCES := Code/Hardwares/lcd_hw.c Code/System/interrupt_callback.c \
+  $(FB_DIR)/font_data.c $(FB_DIR)/fb_scene.c $(FB_DIR)/fb_bench.c \
+  $(FB_DIR)/fb_app.c $(FB_DIR)/fb_trace.c $(FL_DIR)/embedded/probe.c \
+  $(addprefix $(FL_DIR)/,outline.c raster.c flc4.c serial_draw.c blend.c)
+PROJECT_C_INCLUDES := -ICode/Hardwares -I$(FB_DIR) -I$(FL_DIR) -I$(FL_DIR)/embedded
+C_DEFS += -DFONTBENCH -DFL_SIDE=128 -DFL_CARRY=16 -DLCD_HW_SPI_DIV4=1
+ifeq ($(EDGE),compact)
+C_DEFS += -DFL_COMPACT_EDGES=1
+endif
+OPT = -O3
+CFLAGS += -fstack-usage
+LDFLAGS += -Wl,--wrap=fl4_extract,--wrap=fl_prepare_rotated,--wrap=fl_raster_rgb565
+endif
 
 PROJECT_OBJECTS := $(addprefix $(BUILD_DIR)/,$(notdir $(PROJECT_C_SOURCES:.c=.o)))
 LVGL_OBJECTS := $(addprefix $(BUILD_DIR)/,$(notdir $(LVGL_SOURCES:.c=.o)))
@@ -50,3 +67,23 @@ vpath %.c $(sort $(dir $(PROJECT_C_SOURCES)) $(dir $(LVGL_SOURCES)))
 # Add custom objects explicitly so incremental builds remain correct.  Its
 # existing link recipe expands OBJECTS when executed and therefore links them.
 $(BUILD_DIR)/$(TARGET).elf: $(PROJECT_OBJECTS) $(LVGL_OBJECTS)
+$(OBJECTS): project.mk GNUmakefile
+
+# DAPLink over SWD. Keep the default 'all' target build-only.
+OPENOCD ?= openocd
+SWD_KHZ ?= 1000
+DAP_CMD = "$(OPENOCD)" -f openocd.cfg -c "adapter speed $(SWD_KHZ)"
+
+.PHONY: probe flash
+probe:
+	$(DAP_CMD) -c "init" -c "check_board" -c "shutdown"
+
+flash: $(BUILD_DIR)/$(TARGET).elf
+	$(DAP_CMD) -c "init" -c "check_board" -c "program {$<} verify reset exit"
+
+.PHONY: bench-report bench-test
+bench-report:
+	python Tests/FontBench/report.py --elf "$(BUILD_DIR)/$(TARGET).elf"
+
+bench-test:
+	python Tests/FontBench/check.py $(if $(filter compact,$(EDGE)),--compact)
