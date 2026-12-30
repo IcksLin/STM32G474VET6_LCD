@@ -4,14 +4,38 @@
 SPI1 42.5 MHz，屏幕 280 × 240，RGB565。使用 Arm GCC 14.3.1、`-O3`，Flash 预取开启。
 [固件配置](../../project.mk) 为 FL_SIDE 128、FL_CARRY 16、曲线容差 1/32 像素、动画边池 256 条。
 [字库](../../Tools/fontlab/README.md) 包含 2,102 个码点，FLC4 占 424,309 B。
-本次默认 BIN 的 SHA-256 为 `3FDA65B578B47D0EF6DB74A7298E05D0FC2C5D82CB317540EBA93309A5D8044C`。
+本次默认 BIN 的 SHA-256 为 `970C79241F451BD1149C6705B9B39BC79140A79954EE068523541966428AF846`。
 
-## 当前轮廓准备优化
+## 曲线细分与按需分带
 
-使用 [3178574 标准版](baseline/before_outline.json)作为对照。两版均采用 20 B 边记录，
+对照 [e6cacc5](baseline/before_bands.json) 和[当前标准版](baseline/reference.json)。
+五场动画共 25,807 个字形实例，均一次装入边池。此处的 FPS 反映常规绘制和窗口传输。
+超限字形的耗时单列在[分带实验](rotation.md)中。
+
+| 场景 | 原 FPS | 新 FPS | 提升 | 新帧间隔 P95 ms |
+| --- | ---: | ---: | ---: | ---: |
+| 平移 | 157.14 | 161.11 | 2.53% | 7.27 |
+| 旋转 | 140.27 | 142.29 | 1.45% | 7.88 |
+| 缩放 | 207.63 | 208.12 | 0.23% | 5.27 |
+| 流动 | 111.67 | 115.38 | 3.32% | 9.18 |
+| 密集 | 44.33 | 46.29 | 4.43% | 22.77 |
+
+固定 16 帧的缓存密集回放，仍有 626 个实例和 46,816 条实边。每帧轮廓准备从 10.553 降至
+9.606 ms，光栅与混合从 10.311 变为 10.302 ms，完整 CPU 绘制从 21.858 降至 20.898 ms。
+动画采样时间会随帧率变化。旋转平均 FPS 提高，帧间隔 P95 从 7.86 略升至 7.88 ms。
+单独 FLC4 解包的 P95 上升 0.61% 至 0.80%，本轮没有改动解包代码。
+
+静态区仍为 117,064 B，主栈观察峰值从 1,784 降至 1,736 B。加上 512 B 预留堆，
+RAM MAX 为 119,312 B，剩余 11,760 B，Flash 从 476,020 降至 475,968 B。
+边池仍是 256 条，光栅工作区仍是 1,000 B。紧凑版另有[上轮数据](baseline/before_bands_compact.json)
+和[本轮数据](baseline/compact.json)。
+
+## 上轮定点缩放和旋转优化
+
+比较 [3178574 标准版](baseline/before_outline.json)与 [e6cacc5 标准版](baseline/before_bands.json)。两版均采用 20 B 边记录，
 保持曲线容差、字库、缓存、显示时钟和场景脚本一致。时间为动画实际每帧的平均值。
 
-| 场景 | 原 FPS | 当前 FPS | 提升 | 原轮廓准备 ms | 当前轮廓准备 ms | 当前帧间隔 P95 ms |
+| 场景 | 原 FPS | 新 FPS | 提升 | 原轮廓准备 ms | 新轮廓准备 ms | 新帧间隔 P95 ms |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | 平移 | 150.71 | 157.14 | 4.26% | 2.094 | 1.836 | 7.50 |
 | 旋转 | 136.79 | 140.27 | 2.54% | 1.711 | 1.474 | 7.86 |
@@ -33,7 +57,7 @@ SPI1 42.5 MHz，屏幕 280 × 240，RGB565。使用 Arm GCC 14.3.1、`-O3`，Fla
 
 标准版静态区仍为 117,064 B，主栈观察峰值从 1,808 降至 1,784 B，计入 512 B 堆预留后
 RAM MAX 为 119,360 B，剩余 11,712 B。Flash 从 476,332 降至 476,020 B。
-紧凑版可比较[迭代前](baseline/before_outline_compact.json)和[迭代后](baseline/compact.json)，
+紧凑版可比较[迭代前](baseline/before_outline_compact.json)和[迭代后](baseline/before_bands_compact.json)，
 另见[旋转实边与两种边布局实测](rotation.md)。
 两种布局相对各自的上一版均通过 `--same-replay --no-memory-growth --max-regression 2`。
 在紧凑版测量后重新烧入同一份标准版固件，五个场景的平均 FPS 与首次测量相比均相差不到 0.01%。
@@ -173,9 +197,11 @@ RAM 条在 90% 和 98% 处切换提示色，这些是界面提示阈值。
 make bench-test
 make EDGE=compact bench-test
 python Tests/FontBench/outline_diff.py
+python Tests/FontBench/band_diff.py
 make -j8 flash
 python Tests/FontBench/report.py --wait 75
 python Tests/FontBench/compare.py --same-replay --no-memory-growth
+python Tests/FontBench/compare.py --base Tests/FontBench/baseline/before_bands.json --same-replay --check-worst-draw --no-memory-growth --max-regression 2
 python Tests/FontBench/compare.py --base Tests/FontBench/baseline/before_outline.json --same-replay --no-memory-growth
 python Tests/FontBench/compare.py --base Tests/FontBench/baseline/before_raster.json
 ```
@@ -184,8 +210,11 @@ python Tests/FontBench/compare.py --base Tests/FontBench/baseline/before_raster.
   安装 Pillow 后生成 `build/fontbench-preview.png`。
 - [逐边对照](outline_diff.py)默认用 Git 读取 `3178574` 的 outline.c，浅克隆也可以传入旧文件路径。
   使用相同字库分别编译两种边记录布局，在各自布局内对照旧版和新版。
-  每个布局执行 159,130 次整字、84,430 次分带和 20,398 次单行重放。除字库外还包含 15,064 条合成曲线。
+  每个布局执行 171,786 次整字、97,086 次分带和 33,054 次单行重放。除字库外还包含 27,720 条合成曲线。
   逐项检查返回码、字进、线段数、边数、端点与方向，覆盖容量不足和坐标超界。
+- [分带对照](band_diff.py)默认从 Git 读取 `e6cacc5` 的 serial_draw.c，也可传入旧文件路径。
+  两版使用相同的当前轮廓生成器与积分器。
+  每种布局对照 2,179 个 RGB565 画面和行填充区，另有 20 例错误输入检查失败时像素和统计均未写入。
 - 板上 8 字自检 CRC 为 `2B531345`。对 16、32、64 px 各测 96 个字，含复杂字形 U+FDFD。
   以 2,560 条边为参考，分别与边池容量 128、256、512 的输出对照。864 次字进与 RGB565 比较全部通过。
 - [采集脚本](report.py) 用 ELF 定位 `g_fontbench`，连续两次读取检查已发布记录。
@@ -197,6 +226,8 @@ python Tests/FontBench/compare.py --base Tests/FontBench/baseline/before_raster.
   `--same-replay` 要求固定回放的场景、帧数、字形实例数、线段数和实边数均一致，
   同时将上述性能阈值应用到回放的轮廓准备、光栅和完整绘制时间。计数一致只用于校验工作量，
   几何结果另由逐边对照验证。
+  `--check-worst-draw` 将同一阈值应用到每组字号与边池容量的最长单字绘制时间。
+  最慢码点分别输出，准备次数与重放行数则是该组全部 96 字的合计。
   优化前 v4 相对 v3 的场景 FPS 变化在 ±0.34% 内，但单独解包的 P95 增加了 5.26% 至 5.69%。
   该变化在压缩字形缓存生效后对实际场景的影响很小，原因尚未分离。
 

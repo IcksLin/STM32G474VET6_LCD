@@ -8,7 +8,7 @@
 FbTrace fb_trace;
 
 extern __typeof__(fl4_extract) __real_fl4_extract;
-extern __typeof__(fl_prepare_rotated) __real_fl_prepare_rotated;
+extern __typeof__(fl_prepare_window) __real_fl_prepare_window;
 extern __typeof__(fl_raster_rgb565) __real_fl_raster_rgb565;
 
 int __wrap_fl4_extract(const fl_font *font, uint32_t cp, uint8_t *dst,
@@ -21,13 +21,13 @@ int __wrap_fl4_extract(const fl_font *font, uint32_t cp, uint8_t *dst,
     return rc;
 }
 
-int __wrap_fl_prepare_rotated(const fl_font *font, uint32_t cp, uint16_t ppem, fl_point origin,
-                              uint16_t tolerance, uint16_t top, uint16_t rows, fl_edge *storage,
-                              uint16_t capacity, fl_shape *shape, const fl_rotation *rotation)
+int __wrap_fl_prepare_window(const fl_font *font, uint32_t cp, uint16_t ppem, fl_point origin,
+                             uint16_t tolerance, uint16_t top, uint16_t rows, uint16_t width,
+                             fl_edge *storage, uint16_t capacity, fl_shape *shape, const fl_rotation *rotation)
 {
     uint32_t t=fb_now();
-    int rc=__real_fl_prepare_rotated(font,cp,ppem,origin,tolerance,top,rows,storage,
-                                     capacity,shape,rotation);
+    int rc=__real_fl_prepare_window(font,cp,ppem,origin,tolerance,top,rows,width,storage,
+                                   capacity,shape,rotation);
     fb_trace.prepare_cycles+=fb_now()-t;
     if (!rc) {
         fb_trace.edges+=shape->count;

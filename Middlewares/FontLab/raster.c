@@ -584,7 +584,7 @@ static FL_COLD void visit_row(void *ctx, fl_point a, fl_point b)
 /*
  * 无边池时，使用宽精度分块以允许任意重叠。只有宽度超过 HALF_COLS 时才需
  * 第二次遍历。每次都完整处理所有指令，首块成功后其余块的几何也已验证。
- * 不触碰 heads，保留尚未输出的条带计划。
+ * 无需边池或活动边索引表。
  */
 FL_COLD int fl_row_rgb565(const fl_font *font, uint32_t cp, uint16_t ppem, fl_point origin,
                   uint16_t tolerance, uint16_t top, fl_workspace *ws, uint16_t width,

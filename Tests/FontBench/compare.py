@@ -78,6 +78,22 @@ def compare_raster(a, b, require_same_replay):
     return gains
 
 
+def compare_bands(a, b):
+    # A single pathological glyph is invisible at p95. Report both code points
+    # because the identity of the worst sample can change after an optimization.
+    print("px   pool    worst glyph and ms: base -> new        saved    total prepares   replay rows")
+    for old, new in zip(a["micro"], b["micro"]):
+        if not new["name"].startswith("draw"):
+            continue
+        gain = 100 * (1 - new["max_cycles"] / old["max_cycles"])
+        print(f"{new['ppem']:2}   {new['capacity']:4}    "
+              f"U+{old['worst_cp']:04X} {old['max_us']/1000:8.3f} -> "
+              f"U+{new['worst_cp']:04X} {new['max_us']/1000:8.3f} {gain:+7.2f}%   "
+              f"{old['prepares']:5} -> {new['prepares']:5}   "
+              f"{old['stream_rows']:3} -> {new['stream_rows']:3}")
+        yield gain
+
+
 def memory_growth(before, after):
     # Do not let smaller buffers elsewhere conceal a larger raster workspace.
     keys = ("workspace_bytes", "scratch_bytes", "cache_capacity_bytes", "static_bytes",
@@ -96,6 +112,8 @@ def main():
     parser.add_argument("--base", type=Path, default=SAVED / "reference.json")
     parser.add_argument("--max-regression", type=float,
                         help="fail on scene FPS loss or microbenchmark p95 increase above this %%")
+    parser.add_argument("--check-worst-draw", action="store_true",
+                        help="also apply --max-regression to worst draw time per size and pool")
     parser.add_argument("--same-replay", action="store_true",
                         help="require matching fixed replay counts and apply --max-regression "
                              "to replay prepare, raster and draw times too")
@@ -138,6 +156,9 @@ def main():
         gain = 100*(1-new["p95_cycles"]/old["p95_cycles"])
         diffs.append(gain)
         print(f"{new['ppem']:2}   {new['name']:10} {old['p95_us']:11.2f} {new['p95_us']:12.2f} {gain:+11.2f}%")
+    worst = list(compare_bands(a, b))
+    if args.check_worst_draw:
+        diffs.extend(worst)
     if min(versions) >= 3:
         compare_memory(a, b)
     elif len(versions) > 1:

@@ -35,10 +35,15 @@
 所有汉字测试中，固定 8 行分带的最大需求为 160 条。压力字形 U+FDFD 在 64 px、
 0° 下单带仍可达 970 条，固定带高无法保证容量。表中分带数据只反映空间需求。
 
-[实际绘制](../../Middlewares/FontLab/serial_draw.c)先试整字，容量不足时再试可见高度。
-仍超限就将带高减半，成功后下一带最多尝试两倍高度。单行仍装不下就绕过边池，
-逐行重放轮廓并以宽精度累加。这样能限制用量，大字和长斜边可能增加重复解码和细分的时间。
-44,142 组样本中，1,190 组实际使用多带，共 5 行需要逐行重放。
+[实际绘制](../../Middlewares/FontLab/serial_draw.c)先试整字，容量不足时再按可见窗口试探。
+从上往下逐带输出，超限时将带高减半，成功后下一带最多尝试两倍高度。单行仍装不下
+就绕过边池，逐行重放轮廓并以宽精度累加。首个成功带已经完整解析并校验全部轮廓，
+随即使用该带的边池。若第一行就须重放，先执行一次完整的无输出校验。调用期间输入不可变。
+
+对比[旧扫描](baseline/before_bands_sweep.csv)与[新扫描](baseline/edge-sweep.csv)，
+44,142 组里有 1,190 组多带，准备调用合计从 49,374 次降到 47,855 次。
+只看这 1,190 组，准备调用从 6,422 次降到 4,903 次，逐行重放从 5 行降到 0 行。
+其中 7 组 U+FDFD 的单带用边峰值上升，最大仍不超过 256。整字的原始边数保持一致。
 
 屏幕 EDGE 取最近一秒各帧中单字成功使用的最大槽数，再求平均并除以 256。
 分带前需要 450 条边的字不会在仪表上读到 450。RAM MAX 包含固定边池和
@@ -53,14 +58,48 @@
 | --- | ---: | ---: |
 | 16 帧总线段 | 46,876 | 46,847 |
 | 16 帧非水平边 | 40,061 | 46,816 |
-| FLC4 解包 ms/帧 | 0.405 | 0.405 |
-| 轮廓准备 ms/帧 | 8.949 | 10.553 |
-| 光栅与混合 ms/帧 | 8.321 | 10.311 |
-| 完整 CPU 绘制 ms/帧 | 18.246 | 21.858 |
+| FLC4 解包 ms/帧 | 0.398 | 0.399 |
+| 轮廓准备 ms/帧 | 8.310 | 9.606 |
+| 光栅与混合 ms/帧 | 8.323 | 10.302 |
+| 完整 CPU 绘制 ms/帧 | 17.605 | 20.898 |
 
-倾斜每帧多用 3.612 ms，轮廓准备多用 1.603 ms，光栅与混合多用 1.990 ms。
-按原始周期求差后舍入。[上一轮标准版](baseline/before_outline.json)的倾斜额外耗时为 4.144 ms。
+倾斜每帧多用 3.293 ms，轮廓准备多用 1.296 ms，光栅与混合多用 1.979 ms。
+按原始周期求差后舍入。[上一轮标准版](baseline/before_bands.json)的倾斜额外耗时为 3.612 ms。
 这组差值包含变换计算和覆盖像素变化，不能全部归因于增加的边数。
+
+## 曲线细分与窗口裁剪实验
+
+对一条二次曲线，令 `D = 2C − A − B`，`m = max(|Dx|, |Dy|)`，容差为 `t`。
+每次细分的子段二阶差分是父段的四分之一加至多 1.5 个 Q12 刻度的舍入误差。
+连续两次细分后，孙段的二阶差分与原值的十六分之一相差不超过 1.875。
+因此当 `16t + 6 < m ≤ 64t − 15` 时，两个子段都需要继续细分，四个孙段的整数差分
+又都不超过 `4t`。可直接按原顺序发出四段，省掉压栈和重复判断。所有中点仍逐次向零截断。
+靠近判定边界的曲线保留原深度优先计算。
+
+窗口重试时，[轮廓生成器](../../Middlewares/FontLab/outline.c)保留第一条完全在右侧的边，
+让积分器的扫描终点保持在窗口右界。这样即使一个矩形跨越整屏，最后一列仍会填色。
+后续整段位于右界之外的直线可以略去，两个端点和控制点都在右侧的二次曲线也可直接跳过细分。
+全左侧的边会决定从第零列开始的覆盖率，必须保留。公共轮廓准备和正常整字路径不启用这项裁剪。
+窗口重试的 segments 只统计实际生成的非零线段。
+
+下表为同一块板的标准版分步实验。密集列用实际动画 FPS，准备列取缓存开启的固定密集回放。
+最后一列是 64 px、128 × 128 窗口、256 条边时 96 字中最慢的 U+FDFD，含解包和混合。
+
+| 构建 | Flash B | 密集 FPS | 轮廓准备 ms/帧 | U+FDFD ms/字 |
+| --- | ---: | ---: | ---: | ---: |
+| e6cacc5 | 476,020 | 44.33 | 10.553 | 228.623 |
+| 四段细分 | 476,128 | 45.82 | 9.813 | 205.545 |
+| 加按需分带与直线右裁剪 | 475,936 | 46.49 | 9.539 | 49.736 |
+| 再按上下和右界筛曲线 | 476,048 | 45.20 | 10.093 | 26.838 |
+| 保留按右界筛曲线 | 475,968 | 46.29 | 9.606 | 28.234 |
+
+采用最后一行，保持整机 RAM 和 Flash 低于迭代前。普通动画没有触发分带，
+不同构建的代码布局和寄存器分配也会影响计时，不能把相邻行的差值直接当成单项指令成本。
+U+FDFD 的轮廓很宽，这里的收益依赖于窗口裁剪，不能外推到全宽绘制或任意汉字。
+
+在板上 64 px、256 条边的 96 字测试中，P95 从 2.240 降至 2.188 ms，最长耗时下降 87.65%。
+主机逐字复现相同的窗口和原点，U+FDFD 从 52 次准备、17 个带、1 行重放，
+降到 11 次准备、5 个带、0 行重放。逐行回退仍由小容量、越界和高重叠专项用例覆盖。
 
 ## 紧凑布局
 
@@ -95,12 +134,15 @@
 | 指标 | 标准 256 | 紧凑 256 |
 | --- | ---: | ---: |
 | 边池大小 | 5,120 B | 3,072 B |
-| 实测 RAM MAX | 119,360 B，91.1% | 117,312 B，89.5% |
-| Flash | 476,020 B | 476,348 B |
-| 旋转 FPS | 140.27 | 131.63 |
-| 密集 FPS | 44.33 | 39.90 |
-| 固定 16 帧密集回放，轮廓准备 ms/帧 | 10.553 | 11.168 |
-| 固定 16 帧密集回放，光栅混合 ms/帧 | 10.311 | 12.107 |
+| 实测 RAM MAX | 119,312 B，91.0% | 117,264 B，89.5% |
+| Flash | 475,968 B | 476,296 B |
+| 旋转 FPS | 142.29 | 133.48 |
+| 密集 FPS | 46.29 | 41.00 |
+| 固定 16 帧密集回放，轮廓准备 ms/帧 | 9.606 | 10.459 |
+| 固定 16 帧密集回放，光栅混合 ms/帧 | 10.302 | 12.184 |
+
+紧凑版相对[原紧凑版](baseline/before_bands_compact.json)的单独解包 P95 增加 2.66% 至 2.98%，
+五个实际动画场景的 FPS 均有所提高。2% 的单项回归阈值会报告解包退化。
 
 紧凑布局读写时需要打包与解包，非旋转场景也要付出开销。两种布局的边数相同。
 按 64 px、1° 的汉字扫描结果估算，若将紧凑版扩到 320 条，边池需 3,840 B，
@@ -129,6 +171,7 @@
 make bench-test
 make EDGE=compact bench-test
 python Tests/FontBench/edge_sweep.py
+python Tests/FontBench/band_diff.py
 python Tests/FontBench/compact_diff.py
 python Tests/FontBench/raster_diff.py "$HOME/Downloads/FontLab-MCU-0.1.0.zip" --carry 1 --model-smmulr
 ```
@@ -142,8 +185,8 @@ python Tests/FontBench/raster_diff.py "$HOME/Downloads/FontLab-MCU-0.1.0.zip" --
 离线比较已存档的报告，无需连接板卡。
 
 ```powershell
-python Tests/FontBench/compare.py Tests/FontBench/baseline/reference.json --base Tests/FontBench/baseline/before_outline.json --same-replay --no-memory-growth
-python Tests/FontBench/compare.py Tests/FontBench/baseline/compact.json --base Tests/FontBench/baseline/before_outline_compact.json --same-replay --no-memory-growth
+python Tests/FontBench/compare.py Tests/FontBench/baseline/reference.json --base Tests/FontBench/baseline/before_bands.json --same-replay --check-worst-draw --no-memory-growth
+python Tests/FontBench/compare.py Tests/FontBench/baseline/compact.json --base Tests/FontBench/baseline/before_bands_compact.json --same-replay --check-worst-draw --no-memory-growth
 python Tests/FontBench/compare.py Tests/FontBench/baseline/compact.json --base Tests/FontBench/baseline/reference.json --same-replay
 ```
 

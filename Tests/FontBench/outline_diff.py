@@ -23,7 +23,8 @@ def compare(directory, compact):
     cc = [os.getenv("HOST_CC", "gcc"), "-std=c11", "-O3", "-Wall", "-Wextra",
           "-DFL_SIDE=128", "-DFL_CARRY=16", f"-DFL_COMPACT_EDGES={compact}",
           "-I", FL, "-I", FB]
-    exports = ("fl_open", "fl_prepare", "fl_prepare_rotated", "fl_prepare_band", "fl_walk_row")
+    exports = ("fl_open", "fl_prepare", "fl_prepare_rotated", "fl_prepare_window",
+               "fl_prepare_band", "fl_walk_row")
     rename = [f"-D{name}=before_{name}" for name in exports]
     subprocess.run([*cc, *rename, "-c", "before.c", "-o", "before.o"],
                    cwd=directory, check=True)

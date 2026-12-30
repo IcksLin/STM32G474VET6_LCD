@@ -5,7 +5,7 @@
 #include <string.h>
 
 #define FL_LIMIT (1 << 27)
-#define FL_MAX_DEPTH 15
+#define FL_MAX_DEPTH 14
 
 enum { MOVE = 1, LINE, QUAD, CLOSE };
 enum { REF16 = 253, REF8 = 254 };
@@ -171,12 +171,14 @@ static int scale(int32_t v, fl_scale_factor factor, int32_t origin, int32_t *out
 typedef struct
 {
     uint16_t capacity;        /* 边池容量。 */
+    uint16_t kept_right;      /* 保留一条整段在右界外的边，以固定积分终点。 */
     int32_t top, bottom;      /* Q12，bottom 为 0 代表不裁剪。 */
+    int32_t right;            /* 仅在窗口分带重试时启用。 */
     fl_edge_visit visit;      /* 单行模式直接积分，不保留边。 */
     void *ctx;                /* 临时积分状态。 */
 } edge_limits;
 
-static int line(fl_shape *s, const edge_limits *limits, fl_point a, fl_point b)
+static int line(fl_shape *s, edge_limits *limits, fl_point a, fl_point b)
 {
     if(a.x != b.x || a.y != b.y)
     {
@@ -193,6 +195,13 @@ static int line(fl_shape *s, const edge_limits *limits, fl_point a, fl_point b)
            (a.y >= limits->bottom && b.y >= limits->bottom))
         {
             return FL_OK;
+        }
+        /* scan() 按最大 x 限制列数。保留首条右界外的边使非零前缀
+         * 一直填充到窗口末列，其余全右边没有贡献。全左边仍需积分。 */
+        if(limits->right && a.x >= limits->right && b.x >= limits->right)
+        {
+            if(limits->kept_right) return FL_OK;
+            limits->kept_right = 1;
         }
         a.y -= limits->top;
         b.y -= limits->top;
@@ -223,17 +232,26 @@ static fl_point midpoint(fl_point a, fl_point b)
 /*
  * 曲线与同参数弦上点之差为 t(1-t)(2C-A-B)，最大值在 t=1/2。
  * 在每个轴上判断上界，深度优先处理左半段。栈只需保存右半段的
- * 控制点和终点，其起点恰好是左半段终点。深度封顶，避免递归栈失控。
+ * 控制点和终点，其起点恰好是左半段终点。初始二阶差分至多 2^29，
+ * 每层至多为上层的 1/4 加 1.5，第 14 层严格小于 4，必然满足容差。
  */
-static int quadratic(fl_shape *s, const edge_limits *limits, fl_point a, fl_point c, fl_point b, int32_t tol)
+static int quadratic(fl_shape *s, edge_limits *limits, fl_point a, fl_point c, fl_point b, int32_t tol)
 {
     struct { fl_point ctrl, end; } todo[FL_MAX_DEPTH];
     unsigned top = 0;
+    /* 只有窗口重试可置 kept_right。三个点都在右界外，细分得到的中点
+     * 也不可能落入窗口。公共准备接口仍生成并统计完整轮廓。 */
+    if(limits->kept_right && a.x >= limits->right && b.x >= limits->right && c.x >= limits->right)
+    {
+        return FL_OK;
+    }
     for(;;)
     {
         int32_t dx = 2 * c.x - a.x - b.x;
         int32_t dy = 2 * c.y - a.y - b.y;
-        if(dx > 4 * tol || dx < -4 * tol || dy > 4 * tol || dy < -4 * tol)
+        int32_t ax = dx < 0 ? -dx : dx, ay = dy < 0 ? -dy : dy;
+        int32_t m = ax > ay ? ax : ay;
+        if(m > 4 * tol)
         {
             if(top == FL_MAX_DEPTH)
             {
@@ -245,16 +263,28 @@ static int quadratic(fl_shape *s, const edge_limits *limits, fl_point a, fl_poin
              * 子段的二阶差分为父段的 1/4 加上至多 1.5 个 Q12 刻度的误差。
              * 三次中点截断误差 eL、eR、eM 各不超过 0.5，
              * 左段误差是 (3eL-eR)/2-eM，右段对称。
-             * 若两段必然满足容差，直接顺序发边，不再压栈和复查。
+             * k 层后 |4^k D_k - D| <= 2(4^k-1)。利用 D_k 为整数，
+             * m <= 16t-3 保证两个子段都平坦，m > 16t+6 保证都要再分。
+             * 后者若 m <= 64t-15，四个孙段都平坦，直接按原顺序发边。
+             * 不合并中点除法，以保留每一步正负奇数的向零截断。
              */
-            int32_t safe = 16 * tol - 6;
-            if(dx > safe || dx < -safe || dy > safe || dy < -safe)
+            if(m > 16 * tol - 3)
             {
-                todo[top].ctrl = right;
-                todo[top++].end = b;
-                b = mid;
-                c = left;
-                continue;
+                if(m <= 16 * tol + 6 || m > 64 * tol - 15)
+                {
+                    todo[top].ctrl = right;
+                    todo[top++].end = b;
+                    b = mid;
+                    c = left;
+                    continue;
+                }
+                fl_point q1 = midpoint(midpoint(a, left), midpoint(left, mid));
+                int rc = line(s, limits, a, q1);
+                if(rc) return rc;
+                rc = line(s, limits, q1, mid);
+                if(rc) return rc;
+                a = mid;
+                mid = midpoint(midpoint(a, right), midpoint(right, b));
             }
             int rc = line(s, limits, a, mid);
             if(rc)
@@ -305,7 +335,7 @@ static int rotate(fl_point *point, const fl_rotation *r, fl_point origin)
 }
 
 static int prepare(const fl_font *font, uint32_t cp, uint16_t ppem, fl_point origin,
-                   uint16_t tolerance, fl_edge *storage, const edge_limits *limits, fl_shape *shape,
+                   uint16_t tolerance, fl_edge *storage, edge_limits *limits, fl_shape *shape,
                    const fl_rotation *rotation)
 {
     /* FLC4 采用区间索引，先通过 fl4_extract 取得单字，不能按旧索引直接读。 */
@@ -485,12 +515,21 @@ static int prepare(const fl_font *font, uint32_t cp, uint16_t ppem, fl_point ori
     return FL_OK;
 }
 
+int fl_prepare_window(const fl_font *font, uint32_t cp, uint16_t ppem, fl_point origin,
+                      uint16_t tolerance, uint16_t top, uint16_t rows, uint16_t width,
+                      fl_edge *storage, uint16_t capacity, fl_shape *shape, const fl_rotation *rotation)
+{
+    edge_limits limits = {.capacity=capacity, .top=top * FL_ONE, .bottom=(top + rows) * FL_ONE,
+                          .right=width * FL_ONE};
+    return prepare(font, cp, ppem, origin, tolerance, storage, &limits, shape, rotation);
+}
+
 int fl_prepare_rotated(const fl_font *font, uint32_t cp, uint16_t ppem, fl_point origin,
                        uint16_t tolerance, uint16_t top, uint16_t rows, fl_edge *storage,
                        uint16_t capacity, fl_shape *shape, const fl_rotation *rotation)
 {
-    edge_limits limits = {capacity, top * FL_ONE, (top + rows) * FL_ONE, NULL, NULL};
-    return prepare(font, cp, ppem, origin, tolerance, storage, &limits, shape, rotation);
+    return fl_prepare_window(font, cp, ppem, origin, tolerance, top, rows, 0, storage, capacity,
+                             shape, rotation);
 }
 
 int fl_prepare(const fl_font *font, uint32_t cp, uint16_t ppem, fl_point origin,
@@ -516,7 +555,7 @@ int fl_walk_row(const fl_font *font, uint32_t cp, uint16_t ppem, fl_point origin
                 int32_t *advance, const fl_rotation *rotation)
 {
     fl_shape scratch;
-    edge_limits limits = {0, top * FL_ONE, (top + 1) * FL_ONE, visit, ctx};
+    edge_limits limits = {.top=top * FL_ONE, .bottom=(top + 1) * FL_ONE, .visit=visit, .ctx=ctx};
     int rc = prepare(font, cp, ppem, origin, tolerance, NULL, &limits, &scratch, rotation);
     if(!rc)
     {

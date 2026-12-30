@@ -188,12 +188,21 @@ static void boundaries(void)
      * flatness and one/two subdivision thresholds with both signs. */
     static const int tolerances[] = {1,7,128,256};
     for (unsigned j=0; j<LEN(tolerances); ++j) {
-        int t=tolerances[j], limits[]={4*t,16*t-6,16*t+6,64*t-30,64*t+30};
+        int t=tolerances[j], limits[]={4*t,16*t-6,16*t-3,16*t+6,64*t-30,64*t-15,64*t+30};
         for (unsigned k=0; k<LEN(limits); ++k)
         for (int sign=-1; sign<=1; sign+=2)
-        for (int e=-3; e<=3; ++e)
+        for (int e=-3; e<=3; ++e) {
+            int d=sign*(limits[k]+e);
             curve(4096,2000,1,pens[1],t,NULL,(fl_point){-7,-5},(fl_point){3,1},
-                  (fl_point){13-sign*(limits[k]+e),0});
+                  (fl_point){13-d,0});
+            /* Both subdivision levels must retain truncation at odd midpoints.
+             * Vary their parity and signs while holding 2*C-A-B constant. */
+            for (int a=-3; a<=4; ++a)
+            for (int c=-2; c<=1; ++c) {
+                fl_point start={a, -17-a}, ctrl={c, 11+c}, end={2*c-a-d, 39+2*c+a-d};
+                curve(4096,2000,1,pens[0],t,NULL,start,ctrl,end);
+            }
+        }
     }
 }
 

@@ -51,7 +51,7 @@ C_DEFS += -DFL_COMPACT_EDGES=1
 endif
 OPT = -O3
 CFLAGS += -fstack-usage
-LDFLAGS += -Wl,--wrap=fl4_extract,--wrap=fl_prepare_rotated,--wrap=fl_raster_rgb565
+LDFLAGS += -Wl,--wrap=fl4_extract,--wrap=fl_prepare_window,--wrap=fl_raster_rgb565
 endif
 
 PROJECT_OBJECTS := $(addprefix $(BUILD_DIR)/,$(notdir $(PROJECT_C_SOURCES:.c=.o)))

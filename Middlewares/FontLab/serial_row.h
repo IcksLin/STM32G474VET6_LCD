@@ -14,6 +14,11 @@ int fl_prepare_rotated(const fl_font *font, uint32_t cp, uint16_t ppem, fl_point
                        uint16_t tolerance, uint16_t top, uint16_t rows, fl_edge *storage,
                        uint16_t capacity, fl_shape *shape, const fl_rotation *rotation);
 
+/* 仅供串行 RGB565 绘制。整字保留完整几何，溢出重试时可按目标宽度裁右。 */
+int fl_prepare_window(const fl_font *font, uint32_t cp, uint16_t ppem, fl_point origin,
+                      uint16_t tolerance, uint16_t top, uint16_t rows, uint16_t width,
+                      fl_edge *storage, uint16_t capacity, fl_shape *shape, const fl_rotation *rotation);
+
 typedef void (*fl_edge_visit)(void *ctx, fl_point a, fl_point b);
 
 int fl_walk_row(const fl_font *font, uint32_t cp, uint16_t ppem, fl_point origin,

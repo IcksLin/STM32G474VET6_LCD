@@ -39,7 +39,8 @@ typedef struct
  * @return FL_OK 或负错误码。仅 FLC4 单字解包区不足时返回 FL_CAPACITY。
  * @note 所有缓冲区、统计、参数和字体数据必须互不重叠，调用期间输入保持不变。
  *       FLC4 每字只解包一次。无边池时先完整预检一次，再按行遍历轮廓。
- *       有边池时预检所有带，单行超额只对该行重放。预检失败不写目标像素。
+ *       首个成功带已验证完整轮廓，随即绘制并按需准备后续各带。
+ *       单行超额只对该行重放。预检失败不写目标像素。
  */
 int fl_draw_rgb565(const fl_font *font, uint32_t cp, uint16_t ppem, fl_point origin,
                    uint16_t tolerance, const fl_draw_buffers *buffers,
