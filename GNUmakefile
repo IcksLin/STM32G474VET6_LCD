@@ -6,8 +6,10 @@ APP ?= bench
 EDGE ?= standard
 ifeq ($(APP),menu)
 override BUILD_DIR := build_menu
+else ifeq ($(APP),tarot)
+override BUILD_DIR := build_tarot
 else ifneq ($(APP),bench)
-$(error APP must be bench or menu)
+$(error APP must be bench, tarot or menu)
 else ifeq ($(EDGE),compact)
 override BUILD_DIR := build_compact
 else ifneq ($(EDGE),standard)

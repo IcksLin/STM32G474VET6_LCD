@@ -2,6 +2,7 @@
 /build/
 /build_menu/
 /build_compact/
+/build_tarot/
 /dist/FontLab-MCU-*.zip
 /dist/FontLab-MCU-*.zip.sha256
 *.o

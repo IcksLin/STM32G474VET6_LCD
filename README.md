@@ -1,5 +1,7 @@
 # STM32G474VET6 LCD
 
+[Motion tarot demo](Tests/Tarot/README.md) · `make APP=tarot -j8` · `make APP=tarot flash`
+
 ## 复用矢量文字库
 
 [FontLab MCU 开发包](Middlewares/FontLab/SDK.md)提供独立的 C99 运行库和

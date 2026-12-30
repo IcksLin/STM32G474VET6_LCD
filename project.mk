@@ -37,6 +37,21 @@ LVGL_C_INCLUDES := \
 LVGL_C_DEFS := \
 -DLV_CONF_INCLUDE_SIMPLE \
 -DLV_LVGL_H_INCLUDE_SIMPLE
+else ifeq ($(APP),tarot)
+TAROT_DIR := Code/Tarot
+FL_DIR := Middlewares/FontLab
+PROJECT_C_SOURCES := Code/Hardwares/lcd_hw.c Code/System/interrupt_callback.c \
+  $(addprefix $(TAROT_DIR)/,tarot_app.c tarot_scene.c tarot_motion.c imu660ra.c) \
+  Middlewares/Fusion/FusionAhrs.c Middlewares/Fusion/FusionBias.c \
+  $(addprefix $(FL_DIR)/,fontlab_mcu.c outline.c raster.c flc4.c serial_draw.c)
+PROJECT_C_INCLUDES := -ICode/Hardwares -I$(TAROT_DIR) -IMiddlewares/Fusion -I$(FL_DIR)
+C_DEFS += -DTAROT_APP -DFL_SIDE=96 -DFL_CARRY=16 -DLCD_HW_SPI_DIV4=1
+OPT = -O3
+CFLAGS += -fstack-usage
+ASM_SOURCES += $(TAROT_DIR)/tarot_assets.s
+vpath %.s $(TAROT_DIR)
+$(BUILD_DIR)/tarot_assets.o: $(TAROT_DIR)/deck.dat $(TAROT_DIR)/titles.flc4
+$(BUILD_DIR)/$(TARGET).elf: $(BUILD_DIR)/tarot_assets.o
 else
 FL_DIR := Middlewares/FontLab
 FB_DIR := Code/FontBench
