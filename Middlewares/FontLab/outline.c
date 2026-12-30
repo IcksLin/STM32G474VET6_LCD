@@ -1,5 +1,6 @@
 #include "fontlab.h"
 #include "edge_storage.h"
+#include "outline_math.h"
 #include "serial_row.h"
 #include <string.h>
 
@@ -118,7 +119,10 @@ static const uint8_t coordinate_kinds[81] =
 };
 
 /* FLV1 的差分 ZigZag 最大 131070，FLC2 的残差先除二再编码，同样只用三字节。 */
-static int read_coord(const uint8_t **p, const uint8_t *end, int32_t *prev, unsigned kind)
+#if defined(__GNUC__)
+__attribute__((always_inline))
+#endif
+static inline int read_coord(const uint8_t **p, const uint8_t *end, int32_t *prev, unsigned kind)
 {
     if(!kind)
     {
@@ -135,46 +139,27 @@ static int read_coord(const uint8_t **p, const uint8_t *end, int32_t *prev, unsi
             {
                 return FL_FORMAT;
             }
-            /* FLC1 用命令中的三进制位标记零、非零偶数或奇数。 */
-            u += kind == 1;
-            int32_t d = (int32_t)(u >> 1);
-            d = (u & 1) ? -1 - d : d;
-            *prev += kind == 3 ? d : 2 * d + (kind == 2);
+            /* FLV1 直接用 ZigZag。压缩指令中剩下的两种分类分别为
+             * 1（跳过零的偶数）和 2（奇数），恰好各占一位。 */
+            if(kind == 3)
+            {
+                *prev += (int32_t)(u >> 1) ^ -(int32_t)(u & 1u);
+            }
+            else
+            {
+                u += kind & 1u;
+                int32_t d = (int32_t)(u >> 1) ^ -(int32_t)(u & 1u);
+                *prev += 2 * d + (int32_t)(kind >> 1);
+            }
             return coord_status(*prev);
         }
     }
     return FL_FORMAT;
 }
 
-/*
- * 每字只做一次向上取整的比例除法，替代每个坐标各自除以 em。
- * em >= 256 时 Q=32，否则 Q=24。对于 |v| <= 32768，向上近似误差
- * 不超过 |v|/2^Q，严格小于最近半格以下的最小距离 1/(2*em)。
- * 恰好半格时仍向外舍入。两种分支的乘积都不超过 2^61。
- */
-typedef struct
+static int scale(int32_t v, fl_scale_factor factor, int32_t origin, int32_t *out)
 {
-    int64_t factor;      /* 每个设计刻度对应的 Q12 子像素数，另带 Q 位小数。 */
-    int64_t bias;        /* 正偏置加半个舍入单位。 */
-    unsigned shift;      /* 额外小数位 Q。 */
-} scale_factor;
-
-static scale_factor make_factor(uint16_t ppem, uint16_t em)
-{
-    unsigned shift = em >= 256 ? 32u : 24u;
-    int64_t n = ((int64_t)ppem * FL_ONE) << shift;
-    int64_t bias = (INT64_C(1) << 62) + (INT64_C(1) << (shift - 1));
-    return (scale_factor){(n + em - 1) / em, bias, shift};
-}
-
-static int scale(int32_t v, const scale_factor *f, int64_t offset, int32_t *out)
-{
-    /*
-     * 先加大于乘积绝对值的 2^62，避免对负数右移。偏置在 offset 中抵消。
-     * 负数恰好半格时需向外舍入，移位前额外减一，其他值的商不变。
-     */
-    int64_t n = v * f->factor + f->bias - (v < 0);
-    int64_t q = (int64_t)((uint64_t)n >> f->shift) + offset;
+    int64_t q = fl_scaled(v, factor) + origin;
     if(q < -FL_LIMIT || q > FL_LIMIT)
     {
         return FL_RANGE;
@@ -296,19 +281,27 @@ static inline int32_t round_rotation(int64_t dot)
     return (int32_t)(value >> 15) - (1 << 29);
 }
 
-/* 旋转控制点后在屏幕空间细分。先平移再做范围检查，避免极端原点相加溢出。 */
-static int rotate(fl_point *point, const fl_rotation *r, fl_point origin)
+/* 输入点绝对值不超过 2*FL_LIMIT。无符号平移后检查偏置区间，
+ * 即使原点靠近 INT32_MIN/MAX，越界点回绕也不可能落入合法区间。 */
+static inline int translate(fl_point *p, fl_point origin)
 {
-    int64_t x = (int64_t)point->x * r->cos_q15 - (int64_t)point->y * r->sin_q15;
-    int64_t y = (int64_t)point->x * r->sin_q15 + (int64_t)point->y * r->cos_q15;
-    x = (int64_t)round_rotation(x) + origin.x;
-    y = (int64_t)round_rotation(y) + origin.y;
-    if(x < -FL_LIMIT || x > FL_LIMIT || y < -FL_LIMIT || y > FL_LIMIT)
+    uint32_t x = (uint32_t)p->x + (uint32_t)origin.x + FL_LIMIT;
+    uint32_t y = (uint32_t)p->y + (uint32_t)origin.y + FL_LIMIT;
+    if(x > 2u * FL_LIMIT || y > 2u * FL_LIMIT)
     {
         return FL_RANGE;
     }
-    *point = (fl_point){(int32_t)x, (int32_t)y};
+    *p = (fl_point){(int32_t)x - FL_LIMIT, (int32_t)y - FL_LIMIT};
     return FL_OK;
+}
+
+/* 旋转控制点后在屏幕空间细分。正弦和余弦均已限制在 ±32768。 */
+static int rotate(fl_point *point, const fl_rotation *r, fl_point origin)
+{
+    int64_t x = fl_dot(point->x, r->cos_q15, -point->y, r->sin_q15);
+    int64_t y = fl_dot(point->x, r->sin_q15, point->y, r->cos_q15);
+    *point = (fl_point){round_rotation(x), round_rotation(y)};
+    return translate(point, origin);
 }
 
 static int prepare(const fl_font *font, uint32_t cp, uint16_t ppem, fl_point origin,
@@ -345,13 +338,11 @@ static int prepare(const fl_font *font, uint32_t cp, uint16_t ppem, fl_point ori
     const uint8_t *end = font->bytes + (lo + 1 == font->count ? font->length : get32(entry + 12));
     uint16_t em = get16(p);
     int32_t adv = get16(p + 2);
-    scale_factor factor = make_factor(ppem, em);
-    /* 还原移位后的正偏置。原点只参与整刻度平移，不介入舍入。 */
-    int64_t bias = INT64_C(1) << (62 - factor.shift);
-    int64_t offset_x = (rotation ? 0 : origin.x) - bias;
-    int64_t offset_y = (rotation ? 0 : origin.y) - bias;
+    if(adv >= 32768) adv -= 65536;
+    fl_scale_factor factor = fl_make_factor(ppem, em);
+    fl_point offset = rotation ? (fl_point){0, 0} : origin;
     fl_shape s = {storage, 0, 0, 0};
-    if(scale(adv < 32768 ? adv : adv - 65536, &factor, -bias, &s.advance))
+    if(scale(adv, factor, 0, &s.advance))
     {
         return FL_RANGE;
     }
@@ -429,8 +420,8 @@ static int prepare(const fl_font *font, uint32_t cp, uint16_t ppem, fl_point ori
             {
                 last_ctrl = design;
             }
-            if(scale(design.x, &factor, offset_x, &v[i].x) ||
-               scale(-design.y, &factor, offset_y, &v[i].y) ||
+            if(scale(design.x, factor, offset.x, &v[i].x) ||
+               scale(-design.y, factor, offset.y, &v[i].y) ||
                (rotation && rotate(&v[i], rotation, origin)))
             {
                 return FL_RANGE;

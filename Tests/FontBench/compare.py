@@ -47,19 +47,35 @@ def compare_memory(a, b):
                   f"{old['cache_percent']:5.1f} -> {new['cache_percent']:5.1f}")
 
 
-def compare_raster(a, b):
+def compare_raster(a, b, require_same_replay):
     print("Raster + RGB565 (us/frame)     base        new       saved")
     for old, new in zip(a["scenes"], b["scenes"]):
         x, y = old["raster_us_per_frame"], new["raster_us_per_frame"]
         print(f"{new['name']:25} {x:9.2f}  {y:9.2f}   {100*(1-y/x):+8.2f}%")
     # Different FPS means different frame timestamps. CPU-only replays
     # isolate the same 16 inputs, even when the panel is the bottleneck.
+    if len(a["replays"]) != 5 or len(b["replays"]) != 5:
+        raise ValueError("expected five CPU replays per report")
+    print("Fixed replays (us/frame)       prepare: base -> new       raster: base -> new"
+          "         draw: base -> new")
+    gains = []
     for old, new in zip(a["replays"], b["replays"]):
-        if any(old[k] != new[k] for k in ("name", "frames", "glyphs", "segments", "edges")):
-            print(f"{new['name']}: replay workload changed, skipped")
+        mismatch = [k for k in ("name", "frames", "glyphs", "segments", "edges") if old[k] != new[k]]
+        if mismatch:
+            message = f"{new['name']}: replay workload changed ({', '.join(mismatch)})"
+            if require_same_replay:
+                raise ValueError(message)
+            print(message + ", skipped")
             continue
-        x, y = old["raster_us_per_frame"], new["raster_us_per_frame"]
-        print(f"{new['name']:25} {x:9.2f}  {y:9.2f}   {100*(1-y/x):+8.2f}%")
+        line = f"{new['name']:24}"
+        for stage in ("prepare", "raster", "draw"):
+            key = stage + "_us_per_frame"
+            x, y = old[key], new[key]
+            gain = 100 * (1 - y / x)
+            gains.append(gain)
+            line += f" {x:7.1f} -> {y:7.1f} {gain:+6.1f}%"
+        print(line)
+    return gains
 
 
 def memory_growth(before, after):
@@ -80,6 +96,9 @@ def main():
     parser.add_argument("--base", type=Path, default=SAVED / "reference.json")
     parser.add_argument("--max-regression", type=float,
                         help="fail on scene FPS loss or microbenchmark p95 increase above this %%")
+    parser.add_argument("--same-replay", action="store_true",
+                        help="require matching fixed replay counts and apply --max-regression "
+                             "to replay prepare, raster and draw times too")
     parser.add_argument("--no-memory-growth", action="store_true",
                         help="fail if RAM, peak stack, fixed pools or Flash grow (two v4 reports)")
     args = parser.parse_args()
@@ -89,6 +108,8 @@ def main():
         parser.error("incompatible report versions")
     if args.no_memory_growth and versions != {4}:
         parser.error("--no-memory-growth requires two v4 reports")
+    if args.same_replay and min(versions) < 2:
+        parser.error("--same-replay requires v2 or newer reports")
     for key in ("hz", "glyphs", "font_bytes", "scratch_bytes", "side",
                 "tolerance", "carry", "self_crc", "spi_hz"):
         if a["baseline"][key] != b["baseline"][key]:
@@ -104,7 +125,12 @@ def main():
               f" {old['pack_us_per_frame']:5.0f} -> {new['pack_us_per_frame']:5.0f} "
               f"  {old['p95_us']/1000:5.2f} -> {new['p95_us']/1000:5.2f}")
     if min(versions) >= 2:
-        compare_raster(a, b)
+        try:
+            gains = compare_raster(a, b, args.same_replay)
+        except ValueError as error:
+            parser.error(str(error))
+        if args.same_replay:
+            diffs.extend(gains)
     print("px   stage       base p95 us   new p95 us    time saved")
     for old, new in zip(a["micro"], b["micro"]):
         if any(old[k] != new[k] for k in ("ppem", "stage", "capacity", "n")):

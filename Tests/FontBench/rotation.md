@@ -53,12 +53,13 @@
 | --- | ---: | ---: |
 | 16 帧总线段 | 46,876 | 46,847 |
 | 16 帧非水平边 | 40,061 | 46,816 |
-| FLC4 解包 ms/帧 | 0.402 | 0.402 |
-| 轮廓准备 ms/帧 | 10.455 | 12.596 |
-| 光栅与混合 ms/帧 | 8.333 | 10.317 |
-| 完整 CPU 绘制 ms/帧 | 19.760 | 23.904 |
+| FLC4 解包 ms/帧 | 0.405 | 0.405 |
+| 轮廓准备 ms/帧 | 8.949 | 10.553 |
+| 光栅与混合 ms/帧 | 8.321 | 10.311 |
+| 完整 CPU 绘制 ms/帧 | 18.246 | 21.858 |
 
-倾斜每帧多用 4.144 ms，轮廓准备多用 2.141 ms，光栅与混合多用 1.984 ms。
+倾斜每帧多用 3.612 ms，轮廓准备多用 1.603 ms，光栅与混合多用 1.990 ms。
+按原始周期求差后舍入。[上一轮标准版](baseline/before_outline.json)的倾斜额外耗时为 4.144 ms。
 这组差值包含变换计算和覆盖像素变化，不能全部归因于增加的边数。
 
 ## 紧凑布局
@@ -94,11 +95,12 @@
 | 指标 | 标准 256 | 紧凑 256 |
 | --- | ---: | ---: |
 | 边池大小 | 5,120 B | 3,072 B |
-| 实测 RAM MAX | 119,384 B，91.1% | 117,336 B，89.5% |
-| Flash | 476,332 B | 476,660 B |
-| 旋转 FPS | 136.79 | 127.00 |
-| 密集 FPS | 40.51 | 36.75 |
-| 固定 16 帧密集回放，光栅混合 ms/帧 | 10.317 | 12.151 |
+| 实测 RAM MAX | 119,360 B，91.1% | 117,312 B，89.5% |
+| Flash | 476,020 B | 476,348 B |
+| 旋转 FPS | 140.27 | 131.63 |
+| 密集 FPS | 44.33 | 39.90 |
+| 固定 16 帧密集回放，轮廓准备 ms/帧 | 10.553 | 11.168 |
+| 固定 16 帧密集回放，光栅混合 ms/帧 | 10.311 | 12.107 |
 
 紧凑布局读写时需要打包与解包，非旋转场景也要付出开销。两种布局的边数相同。
 按 64 px、1° 的汉字扫描结果估算，若将紧凑版扩到 320 条，边池需 3,840 B，
@@ -140,8 +142,9 @@ python Tests/FontBench/raster_diff.py "$HOME/Downloads/FontLab-MCU-0.1.0.zip" --
 离线比较已存档的报告，无需连接板卡。
 
 ```powershell
-python Tests/FontBench/compare.py Tests/FontBench/baseline/reference.json --base Tests/FontBench/baseline/before_raster.json --no-memory-growth
-python Tests/FontBench/compare.py Tests/FontBench/baseline/compact.json --base Tests/FontBench/baseline/reference.json
+python Tests/FontBench/compare.py Tests/FontBench/baseline/reference.json --base Tests/FontBench/baseline/before_outline.json --same-replay --no-memory-growth
+python Tests/FontBench/compare.py Tests/FontBench/baseline/compact.json --base Tests/FontBench/baseline/before_outline_compact.json --same-replay --no-memory-growth
+python Tests/FontBench/compare.py Tests/FontBench/baseline/compact.json --base Tests/FontBench/baseline/reference.json --same-replay
 ```
 
 紧凑版使用 `make EDGE=compact -j8` 编译。若需要上板，运行 `make EDGE=compact flash`

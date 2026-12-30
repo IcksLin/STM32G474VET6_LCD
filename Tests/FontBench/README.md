@@ -4,11 +4,44 @@
 SPI1 42.5 MHz，屏幕 280 × 240，RGB565。使用 Arm GCC 14.3.1、`-O3`，Flash 预取开启。
 [固件配置](../../project.mk) 为 FL_SIDE 128、FL_CARRY 16、曲线容差 1/32 像素、动画边池 256 条。
 [字库](../../Tools/fontlab/README.md) 包含 2,102 个码点，FLC4 占 424,309 B。
-本次默认 BIN 的 SHA-256 为 `4C779598E9BCCBB889FAD3994EEAD121795D783F2EA8BC426DF904AAD5D30297`。
+本次默认 BIN 的 SHA-256 为 `3FDA65B578B47D0EF6DB74A7298E05D0FC2C5D82CB317540EBA93309A5D8044C`。
 
-## 光栅器优化后实测
+## 当前轮廓准备优化
 
-比较[优化前](baseline/before_raster.json)、[标准布局](baseline/reference.json)和[紧凑布局](baseline/compact.json)。
+使用 [3178574 标准版](baseline/before_outline.json)作为对照。两版均采用 20 B 边记录，
+保持曲线容差、字库、缓存、显示时钟和场景脚本一致。时间为动画实际每帧的平均值。
+
+| 场景 | 原 FPS | 当前 FPS | 提升 | 原轮廓准备 ms | 当前轮廓准备 ms | 当前帧间隔 P95 ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 平移 | 150.71 | 157.14 | 4.26% | 2.094 | 1.836 | 7.50 |
+| 旋转 | 136.79 | 140.27 | 2.54% | 1.711 | 1.474 | 7.86 |
+| 缩放 | 206.14 | 207.63 | 0.73% | 0.454 | 0.393 | 5.33 |
+| 流动 | 104.59 | 111.67 | 6.77% | 3.842 | 3.245 | 9.79 |
+| 密集 | 40.51 | 44.33 | 9.44% | 12.739 | 10.673 | 23.75 |
+
+固定 16 个时刻重放密集场景，开启缓存，两版均绘制 626 个实例、46,847 条线段和 46,816 条实边。
+轮廓准备从 12.596 降至 10.553 ms/帧，节约 16.22%。光栅与混合从 10.317 变为 10.311 ms/帧，
+完整 CPU 绘制从 23.904 降至 21.858 ms/帧。动画含 DMA 和仪表开销，换算帧率时需用实际完成时间。
+缩放的等待时间仍有 1.547 ms/帧，故 CPU 优化对这个场景的帧率影响较小。
+
+[缩放和旋转](../../Middlewares/FontLab/outline_math.h)使用有符号整数与小数分量拆分 Q32 比例，
+每字只做一次比例除法，所有 em 走相同算法。Cortex-M4 用 SMMULR 算小数乘积的舍入高字，
+用 SMULL 和 SMLAL 算旋转点积。主机的等价整数实现与直接除法对照 72,156,083 组。
+[命令解析](../../Middlewares/FontLab/outline.c)将 FLV1 与压缩坐标的 ZigZag 还原分开，
+让编译器内联两个坐标的读入。FLC4 外层解包代码未改，单测解包 P95 上升 1.73% 至 1.92%，
+原因尚未单独定位。命令缓存开启时固定密集回放的解包耗时从 0.402 变为 0.405 ms/帧。
+
+标准版静态区仍为 117,064 B，主栈观察峰值从 1,808 降至 1,784 B，计入 512 B 堆预留后
+RAM MAX 为 119,360 B，剩余 11,712 B。Flash 从 476,332 降至 476,020 B。
+紧凑版可比较[迭代前](baseline/before_outline_compact.json)和[迭代后](baseline/compact.json)，
+另见[旋转实边与两种边布局实测](rotation.md)。
+两种布局相对各自的上一版均通过 `--same-replay --no-memory-growth --max-regression 2`。
+在紧凑版测量后重新烧入同一份标准版固件，五个场景的平均 FPS 与首次测量相比均相差不到 0.01%。
+两次均使用同一块板卡，FPS 以应用窗口传完计数。
+
+## 上一轮光栅器优化实测
+
+比较[优化前](baseline/before_raster.json)、[标准布局](baseline/before_outline.json)和[紧凑布局](baseline/before_outline_compact.json)。
 三次均保持字号、容差、256 条边、屏幕窗口和 SPI 分频。表内时间包括覆盖率积分和 RGB565 混合。
 
 | 场景 | 优化前 ms/帧 | 标准 ms/帧 | 用时下降 | 标准 FPS | 紧凑 FPS | 标准 P95 ms |
@@ -138,14 +171,21 @@ RAM 条在 90% 和 98% 处切换提示色，这些是界面提示阈值。
 
 ```powershell
 make bench-test
+make EDGE=compact bench-test
+python Tests/FontBench/outline_diff.py
 make -j8 flash
 python Tests/FontBench/report.py --wait 75
-python Tests/FontBench/compare.py --no-memory-growth
+python Tests/FontBench/compare.py --same-replay --no-memory-growth
+python Tests/FontBench/compare.py --base Tests/FontBench/baseline/before_outline.json --same-replay --no-memory-growth
 python Tests/FontBench/compare.py --base Tests/FontBench/baseline/before_raster.json
 ```
 
 - 主机验证 1,152 组变换、2,102 个码点的解包、505 帧回放、缓存前后像素、脏区重放及仪表边界。
   安装 Pillow 后生成 `build/fontbench-preview.png`。
+- [逐边对照](outline_diff.py)默认用 Git 读取 `3178574` 的 outline.c，浅克隆也可以传入旧文件路径。
+  使用相同字库分别编译两种边记录布局，在各自布局内对照旧版和新版。
+  每个布局执行 159,130 次整字、84,430 次分带和 20,398 次单行重放。除字库外还包含 15,064 条合成曲线。
+  逐项检查返回码、字进、线段数、边数、端点与方向，覆盖容量不足和坐标超界。
 - 板上 8 字自检 CRC 为 `2B531345`。对 16、32、64 px 各测 96 个字，含复杂字形 U+FDFD。
   以 2,560 条边为参考，分别与边池容量 128、256、512 的输出对照。864 次字进与 RGB565 比较全部通过。
 - [采集脚本](report.py) 用 ELF 定位 `g_fontbench`，连续两次读取检查已发布记录。
@@ -154,6 +194,9 @@ python Tests/FontBench/compare.py --base Tests/FontBench/baseline/before_raster.
 - [对比脚本](compare.py) 默认与当前标准版比较。`--no-memory-growth` 分别约束固定池、工作区、
   堆预留、静态区、实测栈峰值、总 RAM 及 Flash 字节数。检查不同的固件配置时需选择对应基线。
   `--max-regression 5` 示例会在任一场景 FPS 降幅或单字微基准 P95 增幅超过 5% 时返回失败。
+  `--same-replay` 要求固定回放的场景、帧数、字形实例数、线段数和实边数均一致，
+  同时将上述性能阈值应用到回放的轮廓准备、光栅和完整绘制时间。计数一致只用于校验工作量，
+  几何结果另由逐边对照验证。
   优化前 v4 相对 v3 的场景 FPS 变化在 ±0.34% 内，但单独解包的 P95 增加了 5.26% 至 5.69%。
   该变化在压缩字形缓存生效后对实际场景的影响很小，原因尚未分离。
 

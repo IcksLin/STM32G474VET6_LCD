@@ -1,6 +1,7 @@
 /* Host regression for the fixed-point transform and the original MCU fixture. */
 #include "flc4.h"
 #include "edge_storage.h"
+#include "outline_math.h"
 #include "probe.h"
 #include "serial_draw.h"
 #include <stdio.h>
@@ -18,6 +19,40 @@ static const uint8_t fixture[] =
 {
 #include "bringup.inc"
 };
+
+/* Independent nearest division, including negative half-steps and +32768
+ * (the negation of the smallest design y coordinate). */
+static int check_scale(int32_t v, unsigned px, unsigned em, fl_scale_factor factor)
+{
+    int64_t n = (int64_t)v * px * FL_ONE;
+    int64_t expect = (n < 0 ? n - em/2 : n + em/2) / em;
+    if(fl_scaled(v, factor) == expect) return 0;
+    fprintf(stderr, "scale failed at coord=%ld px=%u em=%u\n", (long)v, px, em);
+    return 1;
+}
+
+static int test_scale(void)
+{
+    /* Every legal ppem and design coordinate in the current subset. */
+    for(unsigned px = 1; px <= 1024; ++px)
+    {
+        fl_scale_factor factor = fl_make_factor(px, 2000);
+        for(int32_t v = -32768; v <= 32768; ++v)
+            if(check_scale(v, px, 2000, factor)) return 1;
+    }
+    /* Exercise other design grids, the half-step grids and the widest scales. */
+    static const int32_t coords[] = {-32768,-32767,-3,-2,-1,0,1,2,3,32767,32768};
+    static const uint16_t sizes[] = {1,17,32,127,256,1023,1024};
+    for(unsigned em = 1; em <= 65535; ++em)
+    for(unsigned i = 0; i < sizeof(sizes)/sizeof(*sizes); ++i)
+    {
+        fl_scale_factor factor = fl_make_factor(sizes[i], em);
+        for(unsigned j = 0; j < sizeof(coords)/sizeof(*coords); ++j)
+            if(check_scale(coords[j], sizes[i], em, factor)) return 1;
+    }
+    puts("Q12 scale matches integer division, em=2000 exhaustive and all 65535 em sampled");
+    return 0;
+}
 
 static void fill(uint16_t *dst)
 {
@@ -147,6 +182,7 @@ static int test_bands(void)
 int main(void)
 {
     fl_probe_report report;
+    CHECK(test_scale() == 0);
     CHECK(fl_probe_run(&report) == FL_OK && report.passed == 8);
     CHECK(test_rectangle() == 0);
     CHECK(test_bands() == 0);

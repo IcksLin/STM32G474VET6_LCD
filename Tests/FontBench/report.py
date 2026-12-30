@@ -64,6 +64,7 @@ def locate(elf):
 def snapshot(address, speed):
     # An AP-only target avoids the debug settings changed by a normal CPU attach.
     # Relative filenames also avoid Tcl escaping issues in Windows TEMP paths.
+    BUILD.mkdir(exist_ok=True)  # A compact-only build creates build_compact/ instead.
     with TemporaryDirectory(dir=BUILD) as temp:
         cmd = ["openocd", "-f", "interface/cmsis-dap.cfg"]
         for command in (
