@@ -5,6 +5,12 @@
 
 #define FB_FONT_SCRATCH_BYTES 2811u
 #define FB_FONT_GLYPHS 2102u
+#ifdef __cplusplus
+extern "C" {
+#endif
 extern const uint8_t fb_font_data[];
 extern const uint32_t fb_font_size;
+#ifdef __cplusplus
+}
+#endif
 #endif

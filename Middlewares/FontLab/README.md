@@ -1,4 +1,7 @@
-# FontLab MCU 0.1.0 运行库
+# FontLab MCU 运行库
+
+新增 [0.2.0 开发包说明](SDK.md) 和 [C/C++ 公共入口](fontlab_mcu.h)。
+最小示例见 [quickstart.c](examples/quickstart.c)，导出流程见[打包工具](../../Tools/fontlab/README.md)。
 
 此目录从用户提供的 `FontLab-MCU-0.1.0.zip` 提取 C99 绘制内核及原始 8 字自检。
 打包器及 PC 基准程序保留在原压缩包中。字形数据源为 Noto 字体的静态轮廓子集，

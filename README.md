@@ -1,5 +1,15 @@
 # STM32G474VET6 LCD
 
+## 复用矢量文字库
+
+[FontLab MCU 开发包](Middlewares/FontLab/SDK.md)提供独立的 C99 运行库和
+[UTF-8 API](Middlewares/FontLab/fontlab_mcu.h)。可以直接用 CMake 的
+`add_subdirectory(Middlewares/FontLab)` 链接 `FontLab::MCU` 和可选的 `FontLab::Subset`。
+在工程根目录运行 `python -B Tools/fontlab/package.py` 输出可独立使用的源码包。
+如果要离线重新裁字，见[完整包生成方法](Tools/fontlab/README.md)。
+
+## 板卡演示
+
 默认应用为 **FontBench**。上电先执行字形自检、CPU 回放和整屏传输测试，
 几秒后开始循环播放平移、旋转、缩放、流动和密集排字，每项约 5 秒。
 顶部显示当前场景和动画区域传完的 FPS。底部显示三项内存指标，以及绘制耗时、
